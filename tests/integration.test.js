@@ -19,7 +19,9 @@ describe(__filename, () => {
       )
       .build();
     await driver.setContext(Context.CHROME);
-  });
+    // Starting Firefox can be slow on CI runners, so we give the hook more
+    // time than the tests.
+  }, 120000);
 
   afterAll(() => {
     return driver.quit();

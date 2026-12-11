@@ -1,0 +1,71 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  release:
+    types: [published]
+
+permissions: {}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    # Only the Node version we run in production (22) should block a release.
+    # Failures on the other versions are informational.
+    continue-on-error: ${{ matrix.node-version != 22 }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        # 22 is the NodeJS version we run in production, 24 is the next one we
+        # will support and 25 is an experimental one.
+        node-version: [22, 24, 25]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: npm
+      # Firefox and geckodriver are preinstalled on `ubuntu-latest` runners,
+      # which is what the integration tests (selenium) need.
+      - run: npm ci
+      - run: npm run test-ci
+        env:
+          # There is no display on the runners.
+          MOZ_HEADLESS: 1
+      - name: Prettier
+        if: matrix.node-version == 22
+        run: npm run prettier-ci
+      # Make sure we can build a production package.
+      - name: Pack
+        if: matrix.node-version == 22
+        run: npm pack
+
+  publish:
+    # Publish to npm when a release is published (this replaces the CircleCI
+    # `release-tag` job, which ran on tags).
+    if: github.event_name == 'release'
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false # never use caching in release builds
+      # TODO: remove this step below when we switch to Node 24.
+      - run: npm install -g npm@11 # trusted publishing requires npm >= 11.5.1
+      - run: npm ci
+      - run: npm publish
